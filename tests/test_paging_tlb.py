@@ -1,0 +1,92 @@
+
+import pytest
+
+from modules.paging_tlb import translate_address
+
+
+def test_successful_translation():
+    tlb = {}
+
+    result = translate_address(
+        245, 100, {0: 5, 1: 2, 2: 7}, tlb
+    )
+
+    assert result["page_number"] == 2
+    assert result["offset"] == 45
+    assert result["frame_number"] == 7
+    assert result["physical_address"] == 745
+    assert result["status"] == "SUCCESS"
+
+
+def test_tlb_hit():
+    tlb = {2: 7}
+
+    result = translate_address(
+        245, 100, {0: 5, 1: 2, 2: 7}, tlb
+    )
+
+    assert result["tlb_status"] == "HIT"
+    assert result["physical_address"] == 745
+
+
+def test_tlb_miss():
+    tlb = {}
+
+    result = translate_address(
+        245, 100, {0: 5, 1: 2, 2: 7}, tlb
+    )
+
+    assert result["tlb_status"] == "MISS"
+    assert 2 in tlb
+
+
+def test_page_fault():
+    tlb = {}
+
+    result = translate_address(
+        350, 100, {0: 5, 1: 2, 2: 7}, tlb
+    )
+
+    assert result["page_number"] == 3
+    assert result["status"] == "PAGE FAULT"
+    assert result["physical_address"] is None
+
+
+def test_offset_boundary():
+    tlb = {}
+
+    result = translate_address(
+        199, 100, {0: 5, 1: 2}, tlb
+    )
+
+    assert result["page_number"] == 1
+    assert result["offset"] == 99
+    assert result["physical_address"] == 299
+
+
+def test_negative_address():
+    with pytest.raises(ValueError):
+        translate_address(
+            -1, 100, {0: 5}, {}
+        )
+
+
+def test_zero_page_size():
+    with pytest.raises(ValueError):
+        translate_address(
+            245, 0, {0: 5}, {}
+        )
+
+
+def test_tlb_fifo_replacement():
+    tlb = {0: 5, 1: 2}
+
+    result = translate_address(
+        200, 100, {0: 5, 1: 2, 2: 7}, tlb,
+        tlb_capacity=2
+    )
+
+    assert result["status"] == "SUCCESS"
+    assert 0 not in tlb
+    assert 1 in tlb
+    assert 2 in tlb
