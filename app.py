@@ -29,12 +29,25 @@ DEFAULTS = {
     "tlb_misses": 0,
     "last_page_table": {0: 5, 1: 2, 2: 7},
     "last_result": None,
-    "batch_results": []
+    "batch_results": [],
+    "current_tlb_capacity": 4
 }
 
 for key, value in DEFAULTS.items():
     if key not in st.session_state:
         st.session_state[key] = value
+
+
+# ==================================================
+# NAVIGATION CALLBACKS
+# ==================================================
+
+def open_paging_tlb():
+    st.session_state.main_navigation = "Paging & TLB"
+
+
+def open_memory_visualization():
+    st.session_state.main_navigation = "Memory Visualization"
 
 
 # ==================================================
@@ -89,9 +102,7 @@ def get_performance():
 
 def show_performance_analysis(title="TLB Performance Analysis"):
 
-    """
-    Display TLB performance statistics and comparison chart.
-    """
+    """Display TLB performance statistics and comparison chart."""
 
     total, hit_ratio, miss_ratio = get_performance()
 
@@ -100,38 +111,15 @@ def show_performance_analysis(title="TLB Performance Analysis"):
 
     st.subheader(title)
 
-    # PERFORMANCE METRICS
-
     col1, col2, col3, col4, col5 = st.columns(5)
 
-    col1.metric(
-        "Total Translations",
-        total
-    )
-
-    col2.metric(
-        "TLB Hits",
-        hits
-    )
-
-    col3.metric(
-        "TLB Misses",
-        misses
-    )
-
-    col4.metric(
-        "Hit Ratio",
-        f"{hit_ratio * 100:.2f}%"
-    )
-
-    col5.metric(
-        "Miss Ratio",
-        f"{miss_ratio * 100:.2f}%"
-    )
+    col1.metric("Total Translations", total)
+    col2.metric("TLB Hits", hits)
+    col3.metric("TLB Misses", misses)
+    col4.metric("Hit Ratio", f"{hit_ratio * 100:.2f}%")
+    col5.metric("Miss Ratio", f"{miss_ratio * 100:.2f}%")
 
     st.divider()
-
-    # PERFORMANCE COMPARISON CHART
 
     st.markdown("#### TLB Hits vs TLB Misses")
 
@@ -147,8 +135,6 @@ def show_performance_analysis(title="TLB Performance Analysis"):
         horizontal=True
     )
 
-    # PERFORMANCE RATIO
-
     st.markdown("#### TLB Hit Ratio")
 
     st.progress(hit_ratio)
@@ -157,8 +143,6 @@ def show_performance_analysis(title="TLB Performance Analysis"):
         f"{hit_ratio * 100:.2f}% of all recorded translations "
         "were completed using a TLB hit."
     )
-
-    # PERFORMANCE INTERPRETATION
 
     st.markdown("#### Performance Interpretation")
 
@@ -193,17 +177,9 @@ def show_performance_analysis(title="TLB Performance Analysis"):
                 "or increasing the TLB capacity."
             )
 
-        st.write(
-            f"- **Total translations:** {total}"
-        )
-
-        st.write(
-            f"- **Successful TLB lookups:** {hits}"
-        )
-
-        st.write(
-            f"- **TLB lookups that missed:** {misses}"
-        )
+        st.write(f"- **Total translations:** {total}")
+        st.write(f"- **Successful TLB lookups:** {hits}")
+        st.write(f"- **TLB lookups that missed:** {misses}")
 
         st.write(
             f"- **Hit ratio formula:** ({hits} / {total}) × 100 "
@@ -229,6 +205,7 @@ def reset_simulator():
     st.session_state.last_result = None
     st.session_state.last_page_table = {0: 5, 1: 2, 2: 7}
     st.session_state.batch_results = []
+    st.session_state.current_tlb_capacity = 4
 
 
 # ==================================================
@@ -387,7 +364,6 @@ def show_translation_diagram(result, logical_address, page_size):
 
     page = result["page_number"]
     offset = result["offset"]
-    frame = result["frame_number"]
 
     st.subheader("Memory Translation Flow")
 
@@ -395,8 +371,6 @@ def show_translation_diagram(result, logical_address, page_size):
         "Follow how the CPU's logical address is translated "
         "into a physical memory address."
     )
-
-    # STEP 1: LOGICAL ADDRESS
 
     st.markdown("#### 1. CPU - Logical Address")
 
@@ -410,15 +384,13 @@ def show_translation_diagram(result, logical_address, page_size):
         unsafe_allow_html=True
     )
 
-    # STEP 2: TLB LOOKUP
-
     st.markdown("#### 2. Translation Lookaside Buffer")
 
     if result["tlb_status"] == "HIT":
 
         st.success(
             f"TLB HIT: Page {page} found. "
-            f"Frame {frame} retrieved directly."
+            "The physical frame was retrieved directly."
         )
 
         st.caption(
@@ -436,8 +408,6 @@ def show_translation_diagram(result, logical_address, page_size):
             "The simulator checks the page table for the "
             "physical frame mapping."
         )
-
-    # STOP IF THERE IS A PAGE FAULT
 
     if result["status"] != "SUCCESS":
 
@@ -458,7 +428,7 @@ def show_translation_diagram(result, logical_address, page_size):
 
         return
 
-    # STEP 3: PAGE TABLE LOOKUP
+    frame = result["frame_number"]
 
     if result["tlb_status"] == "MISS":
 
@@ -473,8 +443,6 @@ def show_translation_diagram(result, logical_address, page_size):
             f"Virtual Page {page} → Physical Frame {frame}"
         )
 
-    # STEP 4: PHYSICAL MEMORY
-
     st.markdown(
         "<div class='flow-arrow'>↓</div>",
         unsafe_allow_html=True
@@ -485,8 +453,6 @@ def show_translation_diagram(result, logical_address, page_size):
     st.success(
         f"Physical Frame {frame} selected."
     )
-
-    # STEP 5: FINAL ADDRESS
 
     st.markdown(
         "<div class='flow-arrow'>↓</div>",
@@ -527,11 +493,7 @@ def show_address_breakdown(result, logical_address, page_size):
 
     page_number = result["page_number"]
     offset = result["offset"]
-    frame_number = result["frame_number"]
-    physical_address = result["physical_address"]
     tlb_status = result["tlb_status"]
-
-    # STEP 1
 
     st.markdown("### Step 1: Break down the logical address")
 
@@ -547,8 +509,6 @@ def show_address_breakdown(result, logical_address, page_size):
     )
 
     st.divider()
-
-    # STEP 2
 
     st.markdown(
         "### Step 2: Search the Translation Lookaside Buffer"
@@ -580,8 +540,6 @@ def show_address_breakdown(result, logical_address, page_size):
 
     st.divider()
 
-    # STEP 3
-
     st.markdown("### Step 3: Locate the physical memory frame")
 
     if result["status"] != "SUCCESS":
@@ -602,6 +560,9 @@ def show_address_breakdown(result, logical_address, page_size):
 
         return
 
+    frame_number = result["frame_number"]
+    physical_address = result["physical_address"]
+
     col1, col2 = st.columns(2)
 
     col1.metric("Virtual Page", page_number)
@@ -612,8 +573,6 @@ def show_address_breakdown(result, logical_address, page_size):
     )
 
     st.divider()
-
-    # STEP 4
 
     st.markdown("### Step 4: Calculate the physical address")
 
@@ -640,19 +599,46 @@ def show_address_breakdown(result, logical_address, page_size):
 
 
 # ==================================================
-# TLB DISPLAY
+# TLB DISPLAY AND MANAGEMENT
 # ==================================================
 
-def show_tlb():
+def show_tlb(key_suffix="main"):
 
-    st.subheader("Current TLB Contents")
+    st.subheader("Translation Lookaside Buffer (TLB)")
+
+    capacity = st.session_state.current_tlb_capacity
+    used = len(st.session_state.tlb)
+
+    st.markdown("#### TLB Capacity")
+
+    col1, col2, col3 = st.columns(3)
+
+    col1.metric("Used Entries", used)
+    col2.metric("Maximum Capacity", capacity)
+    col3.metric(
+        "Available Entries",
+        max(0, capacity - used)
+    )
+
+    usage_ratio = min(used / capacity, 1.0) if capacity > 0 else 0.0
+
+    st.progress(usage_ratio)
+
+    st.caption(
+        f"TLB usage: {used} out of {capacity} available entries."
+    )
+
+    st.divider()
+
+    st.markdown("#### Current TLB Entries")
 
     if st.session_state.tlb:
 
         tlb_rows = [
             {
-                "Page Number": page,
-                "Frame Number": frame
+                "Virtual Page": page,
+                "Physical Frame": frame,
+                "Mapping": f"Page {page} → Frame {frame}"
             }
             for page, frame in st.session_state.tlb.items()
         ]
@@ -665,7 +651,31 @@ def show_tlb():
 
     else:
 
-        st.info("The TLB is currently empty.")
+        st.info(
+            "The TLB is currently empty. "
+            "Run an address translation to add entries."
+        )
+
+    st.divider()
+
+    st.markdown("#### TLB Management")
+
+    if st.button(
+        "🗑️ Clear TLB Entries",
+        key=f"clear_tlb_{key_suffix}",
+        disabled=(used == 0),
+        use_container_width=True
+    ):
+
+        st.session_state.tlb = {}
+
+        st.rerun()
+
+    st.caption(
+        "Clearing the TLB removes cached page mappings only. "
+        "It does not delete your translation history or "
+        "performance statistics."
+    )
 
 
 # ==================================================
@@ -750,8 +760,6 @@ if selected_page == "Dashboard":
         "management and paging address translation."
     )
 
-    # DASHBOARD PERFORMANCE
-
     show_performance_analysis(
         "Overall TLB Performance"
     )
@@ -797,25 +805,19 @@ if selected_page == "Dashboard":
 
     with col1:
 
-        if st.button(
+        st.button(
             "Open Paging & TLB",
-            use_container_width=True
-        ):
-
-            st.session_state.main_navigation = "Paging & TLB"
-
-            st.rerun()
+            use_container_width=True,
+            on_click=open_paging_tlb
+        )
 
     with col2:
 
-        if st.button(
+        st.button(
             "Open Memory Visualization",
-            use_container_width=True
-        ):
-
-            st.session_state.main_navigation = "Memory Visualization"
-
-            st.rerun()
+            use_container_width=True,
+            on_click=open_memory_visualization
+        )
 
 
 # ==================================================
@@ -860,6 +862,8 @@ elif selected_page == "Paging & TLB":
             step=1,
             key="tlb_capacity"
         )
+
+        st.session_state.current_tlb_capacity = int(tlb_capacity)
 
         page_table_text = st.text_area(
             "Page Table (JSON)",
@@ -990,21 +994,18 @@ elif selected_page == "Paging & TLB":
 
         st.divider()
 
-        show_tlb()
+        show_tlb("manual")
 
         st.divider()
-
-        # PERFORMANCE ANALYSIS
 
         show_performance_analysis(
             "Performance Statistics"
         )
 
-        if st.button("View Memory Visualization"):
-
-            st.session_state.main_navigation = "Memory Visualization"
-
-            st.rerun()
+        st.button(
+            "View Memory Visualization",
+            on_click=open_memory_visualization
+        )
 
     # ==================================================
     # CSV BATCH ADDRESS TRANSLATION
@@ -1244,29 +1245,12 @@ elif selected_page == "Paging & TLB":
 
         col1, col2, col3, col4 = st.columns(4)
 
-        col1.metric(
-            "Addresses Processed",
-            len(batch_df)
-        )
+        col1.metric("Addresses Processed", len(batch_df))
+        col2.metric("Successful Translations", successful)
+        col3.metric("Page Faults", page_faults)
+        col4.metric("TLB Hits", hits)
 
-        col2.metric(
-            "Successful Translations",
-            successful
-        )
-
-        col3.metric(
-            "Page Faults",
-            page_faults
-        )
-
-        col4.metric(
-            "TLB Hits",
-            hits
-        )
-
-        st.write(
-            f"TLB Misses: **{misses}**"
-        )
+        st.write(f"TLB Misses: **{misses}**")
 
         output_csv = batch_df.to_csv(
             index=False
@@ -1282,7 +1266,7 @@ elif selected_page == "Paging & TLB":
 
         st.subheader("Updated TLB Contents")
 
-        show_tlb()
+        show_tlb("batch")
 
         st.divider()
 
