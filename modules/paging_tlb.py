@@ -1,4 +1,3 @@
-
 """
 OS200 Virtual Memory Simulator
 Module: Paging Address Translation with TLB
@@ -52,14 +51,30 @@ def translate_address(
 
     trace = []
 
-    # 3. Check the TLB first
+    # 3. Check the TLB and verify that its mapping is still valid
     if page_number in tlb:
-        frame_number = tlb[page_number]
-        tlb_status = "HIT"
 
-        trace.append(
-            f"TLB HIT: Page {page_number} found in the TLB."
-        )
+        if page_number in page_table and tlb[page_number] == page_table[page_number]:
+            frame_number = tlb[page_number]
+            tlb_status = "HIT"
+
+            trace.append(
+                f"TLB HIT: Page {page_number} found in the TLB."
+            )
+
+        else:
+            # Remove an outdated TLB entry
+            del tlb[page_number]
+
+            tlb_status = "MISS"
+
+            trace.append(
+                f"STALE TLB ENTRY: Page {page_number} had an outdated mapping and was removed."
+            )
+
+            trace.append(
+                f"TLB MISS: Page {page_number} must be checked in the page table."
+            )
 
     else:
         tlb_status = "MISS"
@@ -68,7 +83,9 @@ def translate_address(
             f"TLB MISS: Page {page_number} was not found in the TLB."
         )
 
-        # 4. Check the page table
+    # 4. Check the page table if there was a TLB miss
+    if tlb_status == "MISS":
+
         if page_number not in page_table:
             trace.append(
                 f"PAGE FAULT: Page {page_number} is not in memory."

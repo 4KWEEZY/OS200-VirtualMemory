@@ -1,4 +1,3 @@
-
 import pytest
 
 from modules.paging_tlb import translate_address
@@ -90,3 +89,32 @@ def test_tlb_fifo_replacement():
     assert 0 not in tlb
     assert 1 in tlb
     assert 2 in tlb
+
+
+def test_stale_tlb_entry_is_corrected():
+    # TLB has an incorrect mapping: page 0 -> frame 9.
+    # The correct page table mapping is page 0 -> frame 5.
+    tlb = {0: 9}
+
+    result = translate_address(
+        50, 100, {0: 5}, tlb
+    )
+
+    assert result["tlb_status"] == "MISS"
+    assert result["frame_number"] == 5
+    assert result["physical_address"] == 550
+    assert tlb[0] == 5
+    assert any("STALE TLB ENTRY" in item for item in result["trace"])
+
+
+def test_zero_tlb_capacity_does_not_cache_mapping():
+    tlb = {}
+
+    result = translate_address(
+        245, 100, {0: 5, 1: 2, 2: 7},
+        tlb, tlb_capacity=0
+    )
+
+    assert result["status"] == "SUCCESS"
+    assert result["physical_address"] == 745
+    assert tlb == {}
