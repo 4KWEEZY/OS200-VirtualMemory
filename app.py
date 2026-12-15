@@ -57,15 +57,22 @@ st.markdown("""
     section[data-testid="stSidebar"] {
         min-width: 250px;
     }
+
+    .flow-arrow {
+        text-align: center;
+        font-size: 28px;
+        margin: 5px 0;
+    }
 </style>
 """, unsafe_allow_html=True)
 
 
 # ==================================================
-# HELPER FUNCTIONS
+# PERFORMANCE FUNCTIONS
 # ==================================================
 
 def get_performance():
+
     hits = st.session_state.tlb_hits
     misses = st.session_state.tlb_misses
 
@@ -74,10 +81,147 @@ def get_performance():
     if total == 0:
         return 0, 0, 0
 
-    return total, hits / total, misses / total
+    hit_ratio = hits / total
+    miss_ratio = misses / total
 
+    return total, hit_ratio, miss_ratio
+
+
+def show_performance_analysis(title="TLB Performance Analysis"):
+
+    """
+    Display TLB performance statistics and comparison chart.
+    """
+
+    total, hit_ratio, miss_ratio = get_performance()
+
+    hits = st.session_state.tlb_hits
+    misses = st.session_state.tlb_misses
+
+    st.subheader(title)
+
+    # PERFORMANCE METRICS
+
+    col1, col2, col3, col4, col5 = st.columns(5)
+
+    col1.metric(
+        "Total Translations",
+        total
+    )
+
+    col2.metric(
+        "TLB Hits",
+        hits
+    )
+
+    col3.metric(
+        "TLB Misses",
+        misses
+    )
+
+    col4.metric(
+        "Hit Ratio",
+        f"{hit_ratio * 100:.2f}%"
+    )
+
+    col5.metric(
+        "Miss Ratio",
+        f"{miss_ratio * 100:.2f}%"
+    )
+
+    st.divider()
+
+    # PERFORMANCE COMPARISON CHART
+
+    st.markdown("#### TLB Hits vs TLB Misses")
+
+    performance_data = pd.DataFrame(
+        {
+            "Number of Translations": [hits, misses]
+        },
+        index=["TLB Hits", "TLB Misses"]
+    )
+
+    st.bar_chart(
+        performance_data,
+        horizontal=True
+    )
+
+    # PERFORMANCE RATIO
+
+    st.markdown("#### TLB Hit Ratio")
+
+    st.progress(hit_ratio)
+
+    st.caption(
+        f"{hit_ratio * 100:.2f}% of all recorded translations "
+        "were completed using a TLB hit."
+    )
+
+    # PERFORMANCE INTERPRETATION
+
+    st.markdown("#### Performance Interpretation")
+
+    if total == 0:
+
+        st.info(
+            "No address translations have been performed yet. "
+            "Run some translations to generate performance statistics."
+        )
+
+    else:
+
+        if hit_ratio >= 0.75:
+
+            st.success(
+                "Good TLB performance: most address translations "
+                "were found directly in the TLB."
+            )
+
+        elif hit_ratio >= 0.40:
+
+            st.info(
+                "Moderate TLB performance: the TLB is handling "
+                "some translations directly, but misses still occur."
+            )
+
+        else:
+
+            st.warning(
+                "Low TLB hit ratio: many translations are missing "
+                "from the TLB. Consider examining the access pattern "
+                "or increasing the TLB capacity."
+            )
+
+        st.write(
+            f"- **Total translations:** {total}"
+        )
+
+        st.write(
+            f"- **Successful TLB lookups:** {hits}"
+        )
+
+        st.write(
+            f"- **TLB lookups that missed:** {misses}"
+        )
+
+        st.write(
+            f"- **Hit ratio formula:** ({hits} / {total}) × 100 "
+            f"= {hit_ratio * 100:.2f}%"
+        )
+
+        st.write(
+            f"- **Miss ratio formula:** ({misses} / {total}) × 100 "
+            f"= {miss_ratio * 100:.2f}%"
+        )
+
+
+# ==================================================
+# RESET SIMULATOR
+# ==================================================
 
 def reset_simulator():
+
     st.session_state.tlb = {}
     st.session_state.history = []
     st.session_state.tlb_hits = 0
@@ -87,7 +231,12 @@ def reset_simulator():
     st.session_state.batch_results = []
 
 
+# ==================================================
+# PAGE TABLE VALIDATION
+# ==================================================
+
 def validate_page_table(raw_table):
+
     if not isinstance(raw_table, dict):
         raise ValueError("Page table must be a JSON object.")
 
@@ -119,7 +268,12 @@ def validate_page_table(raw_table):
     return converted
 
 
+# ==================================================
+# TLB PREPARATION
+# ==================================================
+
 def prepare_tlb(page_table, tlb_capacity):
+
     """Remove outdated mappings and enforce TLB capacity."""
 
     st.session_state.tlb = {
@@ -129,14 +283,22 @@ def prepare_tlb(page_table, tlb_capacity):
     }
 
     while len(st.session_state.tlb) > tlb_capacity:
+
         oldest_page = next(iter(st.session_state.tlb))
+
         del st.session_state.tlb[oldest_page]
 
 
+# ==================================================
+# PAGE TABLE DISPLAY
+# ==================================================
+
 def show_page_table(page_table):
+
     rows = []
 
     for page, frame in sorted(page_table.items()):
+
         rows.append({
             "Virtual Page": page,
             "Physical Frame": frame,
@@ -144,16 +306,24 @@ def show_page_table(page_table):
         })
 
     if rows:
+
         st.dataframe(
             pd.DataFrame(rows),
             use_container_width=True,
             hide_index=True
         )
+
     else:
+
         st.info("There are no mapped pages.")
 
 
+# ==================================================
+# PHYSICAL MEMORY DISPLAY
+# ==================================================
+
 def show_physical_memory(page_table):
+
     st.subheader("Physical Memory Frames")
 
     frame_to_page = {
@@ -162,22 +332,29 @@ def show_physical_memory(page_table):
     }
 
     if not frame_to_page:
+
         st.info("No physical memory frames are currently mapped.")
+
         return
 
     max_frame = max(frame_to_page)
 
     if max_frame <= 31:
+
         frames = list(range(max_frame + 1))
+
     else:
+
         st.warning(
             "Large frame numbers detected. Showing mapped frames only."
         )
+
         frames = sorted(frame_to_page.keys())
 
     for start in range(0, len(frames), 4):
 
         group = frames[start:start + 4]
+
         columns = st.columns(4)
 
         for column, frame in zip(columns, group):
@@ -202,13 +379,161 @@ def show_physical_memory(page_table):
                     )
 
 
+# ==================================================
+# VISUAL MEMORY TRANSLATION DIAGRAM
+# ==================================================
+
+def show_translation_diagram(result, logical_address, page_size):
+
+    page = result["page_number"]
+    offset = result["offset"]
+    frame = result["frame_number"]
+
+    st.subheader("Memory Translation Flow")
+
+    st.caption(
+        "Follow how the CPU's logical address is translated "
+        "into a physical memory address."
+    )
+
+    # STEP 1: LOGICAL ADDRESS
+
+    st.markdown("#### 1. CPU - Logical Address")
+
+    col1, col2 = st.columns(2)
+
+    col1.info(f"Page Number: {page}")
+    col2.info(f"Offset: {offset}")
+
+    st.markdown(
+        "<div class='flow-arrow'>↓</div>",
+        unsafe_allow_html=True
+    )
+
+    # STEP 2: TLB LOOKUP
+
+    st.markdown("#### 2. Translation Lookaside Buffer")
+
+    if result["tlb_status"] == "HIT":
+
+        st.success(
+            f"TLB HIT: Page {page} found. "
+            f"Frame {frame} retrieved directly."
+        )
+
+        st.caption(
+            "The page table lookup is bypassed because "
+            "the required mapping is already in the TLB."
+        )
+
+    else:
+
+        st.warning(
+            f"TLB MISS: Page {page} not found in the TLB."
+        )
+
+        st.caption(
+            "The simulator checks the page table for the "
+            "physical frame mapping."
+        )
+
+    # STOP IF THERE IS A PAGE FAULT
+
+    if result["status"] != "SUCCESS":
+
+        st.markdown(
+            "<div class='flow-arrow'>↓</div>",
+            unsafe_allow_html=True
+        )
+
+        st.error(
+            f"PAGE FAULT: Virtual page {page} "
+            "has no valid mapping."
+        )
+
+        st.info(
+            "The operating system must handle the page fault "
+            "before the requested memory location can be accessed."
+        )
+
+        return
+
+    # STEP 3: PAGE TABLE LOOKUP
+
+    if result["tlb_status"] == "MISS":
+
+        st.markdown(
+            "<div class='flow-arrow'>↓</div>",
+            unsafe_allow_html=True
+        )
+
+        st.markdown("#### 3. Page Table")
+
+        st.success(
+            f"Virtual Page {page} → Physical Frame {frame}"
+        )
+
+    # STEP 4: PHYSICAL MEMORY
+
+    st.markdown(
+        "<div class='flow-arrow'>↓</div>",
+        unsafe_allow_html=True
+    )
+
+    st.markdown("#### 4. Physical Memory")
+
+    st.success(
+        f"Physical Frame {frame} selected."
+    )
+
+    # STEP 5: FINAL ADDRESS
+
+    st.markdown(
+        "<div class='flow-arrow'>↓</div>",
+        unsafe_allow_html=True
+    )
+
+    st.markdown("#### 5. Final Physical Address")
+
+    physical_address = result["physical_address"]
+
+    st.metric(
+        "Physical Address",
+        physical_address
+    )
+
+    st.code(
+        f"({frame} × {page_size}) + {offset} = "
+        f"{physical_address}",
+        language="text"
+    )
+
+
+# ==================================================
+# STEP-BY-STEP ADDRESS TRANSLATION
+# ==================================================
+
 def show_address_breakdown(result, logical_address, page_size):
-    st.subheader("Visual Address Translation")
+
+    st.subheader("Step-by-Step Visual Address Translation")
+
+    show_translation_diagram(
+        result,
+        logical_address,
+        page_size
+    )
+
+    st.divider()
 
     page_number = result["page_number"]
     offset = result["offset"]
+    frame_number = result["frame_number"]
+    physical_address = result["physical_address"]
+    tlb_status = result["tlb_status"]
 
-    st.markdown("**Step 1: Break down the logical address**")
+    # STEP 1
+
+    st.markdown("### Step 1: Break down the logical address")
 
     col1, col2, col3 = st.columns(3)
 
@@ -216,61 +541,110 @@ def show_address_breakdown(result, logical_address, page_size):
     col2.metric("Page Number", page_number)
     col3.metric("Offset", offset)
 
-    st.code(
-        f"Page Number = {logical_address} // {page_size} = {page_number}\n"
-        f"Offset = {logical_address} % {page_size} = {offset}",
-        language="text"
+    st.info(
+        f"Page Number = {logical_address} // {page_size} = {page_number}\n\n"
+        f"Offset = {logical_address} % {page_size} = {offset}"
     )
 
-    st.markdown("**Step 2: Look up the page in the TLB and page table**")
+    st.divider()
 
-    if result["tlb_status"] == "HIT":
+    # STEP 2
+
+    st.markdown(
+        "### Step 2: Search the Translation Lookaside Buffer"
+    )
+
+    if tlb_status == "HIT":
 
         st.success(
-            f"TLB HIT: Page {page_number} was found in the TLB."
+            f"TLB HIT: Virtual Page {page_number} "
+            "was found in the TLB."
+        )
+
+        st.write(
+            "The simulator retrieves the physical frame directly "
+            "from the TLB. A page-table lookup is not required."
         )
 
     else:
 
         st.warning(
-            f"TLB MISS: Page {page_number} was not found in the TLB."
+            f"TLB MISS: Virtual Page {page_number} "
+            "was not found in the TLB."
         )
 
         st.write(
-            "The simulator checks the page table for the frame mapping."
+            "The simulator must now check the page table "
+            "to find the physical frame."
         )
+
+    st.divider()
+
+    # STEP 3
+
+    st.markdown("### Step 3: Locate the physical memory frame")
 
     if result["status"] != "SUCCESS":
 
         st.error(
-            "Page fault: The requested virtual page has no valid "
-            "mapping in the page table."
+            f"PAGE FAULT: Virtual Page {page_number} "
+            "does not have a valid mapping in the page table."
+        )
+
+        st.info(
+            "The operating system must handle the page fault "
+            "before the requested memory location can be accessed."
+        )
+
+        st.warning(
+            "Physical address calculation cannot continue."
         )
 
         return
 
-    frame_number = result["frame_number"]
-    physical_address = result["physical_address"]
+    col1, col2 = st.columns(2)
 
-    st.markdown("**Step 3: Identify the physical frame**")
+    col1.metric("Virtual Page", page_number)
+    col2.metric("Physical Frame", frame_number)
 
-    st.metric("Physical Frame Number", frame_number)
+    st.success(
+        f"Page {page_number} maps to Physical Frame {frame_number}."
+    )
 
-    st.markdown("**Step 4: Calculate the physical address**")
+    st.divider()
+
+    # STEP 4
+
+    st.markdown("### Step 4: Calculate the physical address")
 
     st.code(
-        "Physical Address = (Frame Number × Page Size) + Offset\n"
-        f"= ({frame_number} × {page_size}) + {offset}\n"
+        "Physical Address = (Frame Number × Page Size) + Offset\n\n"
+        f"= ({frame_number} × {page_size}) + {offset}\n\n"
         f"= {physical_address}",
         language="text"
     )
 
-    st.success(
-        f"Final Physical Address: {physical_address}"
+    st.success("Address translation completed successfully.")
+
+    st.markdown("### Final Translation")
+
+    col1, col2 = st.columns(2)
+
+    col1.metric("Logical Address", logical_address)
+    col2.metric("Physical Address", physical_address)
+
+    st.caption(
+        "The logical address has successfully been translated "
+        "into its corresponding physical memory address."
     )
 
 
+# ==================================================
+# TLB DISPLAY
+# ==================================================
+
 def show_tlb():
+
     st.subheader("Current TLB Contents")
 
     if st.session_state.tlb:
@@ -294,12 +668,20 @@ def show_tlb():
         st.info("The TLB is currently empty.")
 
 
+# ==================================================
+# RECORD TRANSLATION
+# ==================================================
+
 def record_translation(address, result):
-    """Record one translation in the performance statistics and history."""
+
+    """Record one translation in performance statistics and history."""
 
     if result["tlb_status"] == "HIT":
+
         st.session_state.tlb_hits += 1
+
     else:
+
         st.session_state.tlb_misses += 1
 
     row = {
@@ -322,7 +704,9 @@ def record_translation(address, result):
 # ==================================================
 
 st.sidebar.title("💻 OS Concept Simulator")
+
 st.sidebar.caption("Virtual Memory Management")
+
 st.sidebar.divider()
 
 PAGES = [
@@ -347,6 +731,7 @@ if st.sidebar.button(
 ):
 
     reset_simulator()
+
     st.rerun()
 
 st.sidebar.caption("OS200 Group Project")
@@ -365,14 +750,11 @@ if selected_page == "Dashboard":
         "management and paging address translation."
     )
 
-    total, hit_ratio, miss_ratio = get_performance()
+    # DASHBOARD PERFORMANCE
 
-    col1, col2, col3, col4 = st.columns(4)
-
-    col1.metric("Total Translations", total)
-    col2.metric("TLB Hits", st.session_state.tlb_hits)
-    col3.metric("TLB Misses", st.session_state.tlb_misses)
-    col4.metric("TLB Hit Ratio", f"{hit_ratio * 100:.1f}%")
+    show_performance_analysis(
+        "Overall TLB Performance"
+    )
 
     st.divider()
 
@@ -403,18 +785,9 @@ if selected_page == "Dashboard":
 
         st.info(
             "**Performance Analysis**\n\n"
-            "Measures TLB hits, misses, and hit ratios."
+            "Measures TLB hits, misses, and hit ratios using "
+            "performance statistics and a comparison chart."
         )
-
-    st.divider()
-
-    st.subheader("Performance Overview")
-
-    st.write(f"Total translations: **{total}**")
-    st.write(f"Hit ratio: **{hit_ratio * 100:.2f}%**")
-    st.write(f"Miss ratio: **{miss_ratio * 100:.2f}%**")
-
-    st.progress(hit_ratio)
 
     st.divider()
 
@@ -424,9 +797,13 @@ if selected_page == "Dashboard":
 
     with col1:
 
-        if st.button("Open Paging & TLB", use_container_width=True):
+        if st.button(
+            "Open Paging & TLB",
+            use_container_width=True
+        ):
 
             st.session_state.main_navigation = "Paging & TLB"
+
             st.rerun()
 
     with col2:
@@ -437,6 +814,7 @@ if selected_page == "Dashboard":
         ):
 
             st.session_state.main_navigation = "Memory Visualization"
+
             st.rerun()
 
 
@@ -495,20 +873,25 @@ elif selected_page == "Paging & TLB":
         'means Page 0 → Frame 5, Page 1 → Frame 2, Page 2 → Frame 7.'
     )
 
-    # --------------------------------------------------
     # MANUAL ADDRESS TRANSLATION
-    # --------------------------------------------------
 
-    if st.button("Run Address Translation", type="primary"):
+    if st.button(
+        "Run Address Translation",
+        type="primary"
+    ):
 
         try:
 
             raw_table = json.loads(page_table_text)
+
             page_table = validate_page_table(raw_table)
 
             st.session_state.last_page_table = page_table
 
-            prepare_tlb(page_table, int(tlb_capacity))
+            prepare_tlb(
+                page_table,
+                int(tlb_capacity)
+            )
 
             result = translate_address(
                 logical_address=int(logical_address),
@@ -520,7 +903,10 @@ elif selected_page == "Paging & TLB":
 
             st.session_state.last_result = result
 
-            record_translation(int(logical_address), result)
+            record_translation(
+                int(logical_address),
+                result
+            )
 
         except json.JSONDecodeError:
 
@@ -536,22 +922,32 @@ elif selected_page == "Paging & TLB":
 
             st.error(f"Translation error: {error}")
 
-    # --------------------------------------------------
     # MANUAL TRANSLATION RESULTS
-    # --------------------------------------------------
 
     result = st.session_state.last_result
 
     if result is not None:
 
         st.divider()
+
         st.subheader("Translation Result")
 
         col1, col2, col3 = st.columns(3)
 
-        col1.metric("Page Number", result["page_number"])
-        col2.metric("Offset", result["offset"])
-        col3.metric("TLB Status", result["tlb_status"])
+        col1.metric(
+            "Page Number",
+            result["page_number"]
+        )
+
+        col2.metric(
+            "Offset",
+            result["offset"]
+        )
+
+        col3.metric(
+            "TLB Status",
+            result["tlb_status"]
+        )
 
         if result["status"] == "SUCCESS":
 
@@ -559,8 +955,15 @@ elif selected_page == "Paging & TLB":
 
             col1, col2 = st.columns(2)
 
-            col1.metric("Physical Frame", result["frame_number"])
-            col2.metric("Physical Address", result["physical_address"])
+            col1.metric(
+                "Physical Frame",
+                result["frame_number"]
+            )
+
+            col2.metric(
+                "Physical Address",
+                result["physical_address"]
+            )
 
         else:
 
@@ -582,27 +985,25 @@ elif selected_page == "Paging & TLB":
         st.subheader("Translation Trace")
 
         for step in result["trace"]:
+
             st.write(f"• {step}")
 
         st.divider()
 
         show_tlb()
 
-        total, hit_ratio, miss_ratio = get_performance()
+        st.divider()
 
-        st.subheader("Performance Statistics")
+        # PERFORMANCE ANALYSIS
 
-        col1, col2, col3 = st.columns(3)
-
-        col1.metric("Total", total)
-        col2.metric("Hit Ratio", f"{hit_ratio * 100:.2f}%")
-        col3.metric("Miss Ratio", f"{miss_ratio * 100:.2f}%")
-
-        st.progress(hit_ratio)
+        show_performance_analysis(
+            "Performance Statistics"
+        )
 
         if st.button("View Memory Visualization"):
 
             st.session_state.main_navigation = "Memory Visualization"
+
             st.rerun()
 
     # ==================================================
@@ -623,7 +1024,6 @@ elif selected_page == "Paging & TLB":
         "'logical_address'."
     )
 
-    # Sample CSV download.
     sample_csv = pd.DataFrame({
         "logical_address": [245, 150, 399, 50, 999]
     })
@@ -651,16 +1051,13 @@ elif selected_page == "Paging & TLB":
 
             try:
 
-                # Read CSV file.
                 csv_df = pd.read_csv(uploaded_file)
 
-                # Normalize column names.
                 csv_df.columns = [
                     str(column).strip().lower()
                     for column in csv_df.columns
                 ]
 
-                # Validate required column.
                 if "logical_address" not in csv_df.columns:
 
                     raise ValueError(
@@ -679,7 +1076,6 @@ elif selected_page == "Paging & TLB":
                         "Maximum upload limit is 1000 addresses."
                     )
 
-                # Validate addresses.
                 addresses = pd.to_numeric(
                     csv_df["logical_address"],
                     errors="coerce"
@@ -706,12 +1102,10 @@ elif selected_page == "Paging & TLB":
 
                 addresses = addresses.astype(int).tolist()
 
-                # Validate current page table.
                 raw_table = json.loads(page_table_text)
+
                 page_table = validate_page_table(raw_table)
 
-                # Prepare a temporary TLB so failed processing
-                # does not partially update the active simulator.
                 temporary_tlb = dict(st.session_state.tlb)
 
                 temporary_tlb = {
@@ -724,9 +1118,9 @@ elif selected_page == "Paging & TLB":
                 while len(temporary_tlb) > int(tlb_capacity):
 
                     oldest_page = next(iter(temporary_tlb))
+
                     del temporary_tlb[oldest_page]
 
-                # Process all addresses.
                 results = []
 
                 batch_hits = 0
@@ -743,8 +1137,11 @@ elif selected_page == "Paging & TLB":
                     )
 
                     if result["tlb_status"] == "HIT":
+
                         batch_hits += 1
+
                     else:
+
                         batch_misses += 1
 
                     row = {
@@ -759,11 +1156,14 @@ elif selected_page == "Paging & TLB":
 
                     results.append(row)
 
-                # Save changes only after successful processing.
+                # UPDATE THE SIMULATOR ONLY AFTER SUCCESSFUL PROCESSING
+
                 st.session_state.tlb = temporary_tlb
+
                 st.session_state.last_page_table = page_table
 
                 st.session_state.tlb_hits += batch_hits
+
                 st.session_state.tlb_misses += batch_misses
 
                 st.session_state.history.extend(
@@ -778,7 +1178,9 @@ elif selected_page == "Paging & TLB":
 
             except pd.errors.EmptyDataError:
 
-                st.error("The uploaded CSV file contains no data.")
+                st.error(
+                    "The uploaded CSV file contains no data."
+                )
 
             except pd.errors.ParserError:
 
@@ -804,9 +1206,9 @@ elif selected_page == "Paging & TLB":
                     f"An unexpected error occurred: {error}"
                 )
 
-    # --------------------------------------------------
+    # ==================================================
     # CSV TRANSLATION RESULTS
-    # --------------------------------------------------
+    # ==================================================
 
     if st.session_state.batch_results:
 
@@ -862,9 +1264,10 @@ elif selected_page == "Paging & TLB":
             hits
         )
 
-        st.write(f"TLB Misses: **{misses}**")
+        st.write(
+            f"TLB Misses: **{misses}**"
+        )
 
-        # Download translated results.
         output_csv = batch_df.to_csv(
             index=False
         ).encode("utf-8")
@@ -881,17 +1284,11 @@ elif selected_page == "Paging & TLB":
 
         show_tlb()
 
-        total, hit_ratio, miss_ratio = get_performance()
+        st.divider()
 
-        st.subheader("Overall TLB Performance")
-
-        col1, col2, col3 = st.columns(3)
-
-        col1.metric("Total Translations", total)
-        col2.metric("Hit Ratio", f"{hit_ratio * 100:.2f}%")
-        col3.metric("Miss Ratio", f"{miss_ratio * 100:.2f}%")
-
-        st.progress(hit_ratio)
+        show_performance_analysis(
+            "Overall TLB Performance After CSV Processing"
+        )
 
 
 # ==================================================
@@ -930,7 +1327,9 @@ elif selected_page == "Memory Visualization":
         """
     )
 
-    st.success("Occupied frames are assigned to virtual pages.")
+    st.success(
+        "Occupied frames are assigned to virtual pages."
+    )
 
     st.info(
         "Free frames are not assigned to any page in the current page table."
@@ -975,7 +1374,9 @@ elif selected_page == "Translation History":
 
     else:
 
-        st.info("No translations have been performed yet.")
+        st.info(
+            "No translations have been performed yet."
+        )
 
 
 # ==================================================
@@ -998,9 +1399,17 @@ elif selected_page == "About":
 
     st.subheader("Project Members")
 
-    st.write("1. Collins – Paging Address Translation with TLB")
-    st.write("2. Kwabena – Page Replacement Algorithms")
-    st.write("3. Jay – Belady's Anomaly and Frame Analysis")
+    st.write(
+        "1. Collins – Paging Address Translation with TLB"
+    )
+
+    st.write(
+        "2. Kwabena – Page Replacement Algorithms"
+    )
+
+    st.write(
+        "3. Jay – Belady's Anomaly and Frame Analysis"
+    )
 
     st.divider()
 
@@ -1015,4 +1424,6 @@ elif selected_page == "About":
 
     st.divider()
 
-    st.caption("OS200 Group Project | Virtual Memory Simulator")
+    st.caption(
+        "OS200 Group Project | Virtual Memory Simulator"
+    )
