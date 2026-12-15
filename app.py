@@ -4,6 +4,8 @@ import streamlit as st
 import pandas as pd
 
 from modules.paging_tlb import translate_address
+from modules.page_replacement import simulate_page_replacement
+from modules.belady_anomaly import analyze_frames
 
 
 # ==================================================
@@ -30,7 +32,9 @@ DEFAULTS = {
     "last_page_table": {0: 5, 1: 2, 2: 7},
     "last_result": None,
     "batch_results": [],
-    "current_tlb_capacity": 4
+    "current_tlb_capacity": 4,
+    "replacement_results": None,
+    "belady_results": None
 }
 
 for key, value in DEFAULTS.items():
@@ -710,6 +714,263 @@ def record_translation(address, result):
 
 
 # ==================================================
+# PAGE REPLACEMENT AND BELADY ANALYSIS
+# ==================================================
+
+def parse_number_list(raw_text, name, allow_zero=True):
+    """Convert comma-separated numbers into a validated integer list."""
+    if not raw_text.strip():
+        raise ValueError(f"{name} cannot be empty.")
+
+    try:
+        numbers = [int(item.strip()) for item in raw_text.split(",")]
+    except ValueError as exc:
+        raise ValueError(f"{name} must contain comma-separated whole numbers.") from exc
+
+    if allow_zero:
+        if any(number < 0 for number in numbers):
+            raise ValueError(f"{name} cannot contain negative numbers.")
+    elif any(number <= 0 for number in numbers):
+        raise ValueError(f"{name} must contain positive numbers.")
+
+    return numbers
+
+
+def display_replacement_trace(result, algorithm):
+    """Display every page request and the resulting frame contents."""
+    rows = []
+    for step_number, step in enumerate(result["trace"], start=1):
+        row = {
+            "Step": step_number,
+            "Requested Page": step["page"]
+        }
+        for frame_index, page in enumerate(step["frames"], start=1):
+            row[f"Frame {frame_index}"] = "Empty" if page is None else page
+
+        row["Status"] = step["status"]
+        row["Replaced Page"] = (
+            "-" if step["replaced_page"] is None else step["replaced_page"]
+        )
+        if algorithm == "CLOCK":
+            row["Reference Bits"] = str(step.get("reference_bits", []))
+            row["Clock Pointer"] = step.get("pointer", "-")
+        rows.append(row)
+
+    st.dataframe(pd.DataFrame(rows), use_container_width=True, hide_index=True)
+
+
+def show_page_replacement():
+    st.title("Page Replacement Algorithms")
+    st.write(
+        "Compare FIFO, LRU, Optimal and Clock using the same page reference "
+        "string and number of physical memory frames."
+    )
+
+    st.info("Enter page numbers separated by commas. Example: 1, 2, 3, 1, 2, 4")
+
+    left, right = st.columns(2)
+    with left:
+        reference_input = st.text_input(
+            "Page Reference String",
+            value="1, 2, 3, 1, 2, 4, 1, 2, 3, 4",
+            key="replacement_reference_input"
+        )
+        frame_count = st.number_input(
+            "Number of Memory Frames",
+            min_value=1,
+            max_value=20,
+            value=3,
+            step=1,
+            key="replacement_frame_count"
+        )
+    with right:
+        selected_algorithm = st.selectbox(
+            "Algorithm for Step-by-Step Trace",
+            ["FIFO", "LRU", "OPTIMAL", "CLOCK"],
+            key="replacement_algorithm"
+        )
+        st.caption(
+            "The comparison runs all four algorithms. The selected algorithm "
+            "controls which detailed frame-by-frame trace is displayed."
+        )
+
+    uploaded_file = st.file_uploader(
+        "Or upload a CSV file with a 'page' column",
+        type=["csv"],
+        key="replacement_csv_upload"
+    )
+
+    if st.button("Run Simulation and Compare", type="primary", use_container_width=True):
+        try:
+            if uploaded_file is not None:
+                input_df = pd.read_csv(uploaded_file)
+                if "page" not in input_df.columns:
+                    raise ValueError("The CSV file must contain a column named 'page'.")
+                reference_string = [int(value) for value in input_df["page"].dropna().tolist()]
+            else:
+                reference_string = parse_number_list(reference_input, "Reference string")
+
+            if not reference_string:
+                raise ValueError("The page reference string must contain at least one page.")
+            if any(page < 0 for page in reference_string):
+                raise ValueError("Page numbers cannot be negative.")
+
+            all_results = {}
+            for algorithm_name in ["FIFO", "LRU", "OPTIMAL", "CLOCK"]:
+                all_results[algorithm_name] = simulate_page_replacement(
+                    reference_string, int(frame_count), algorithm_name
+                )
+
+            st.session_state.replacement_results = {
+                "reference_string": reference_string,
+                "frame_count": int(frame_count),
+                "selected_algorithm": selected_algorithm,
+                "results": all_results
+            }
+            st.success("All four algorithms completed successfully.")
+        except (ValueError, TypeError, KeyError) as error:
+            st.error(f"Input error: {error}")
+        except Exception as error:
+            st.error(f"Simulation error: {error}")
+
+    saved = st.session_state.replacement_results
+    if saved is not None:
+        st.divider()
+        st.subheader("Algorithm Performance Comparison")
+        comparison_rows = []
+        for algorithm_name, result in saved["results"].items():
+            comparison_rows.append({
+                "Algorithm": algorithm_name,
+                "Page Hits": result["total_hits"],
+                "Page Faults": result["total_faults"],
+                "Fault Rate (%)": round(result["fault_rate"] * 100, 2)
+            })
+
+        comparison_df = pd.DataFrame(comparison_rows)
+        st.dataframe(comparison_df, use_container_width=True, hide_index=True)
+        st.subheader("Page Fault Comparison")
+        st.bar_chart(comparison_df.set_index("Algorithm")[["Page Faults"]], horizontal=True)
+
+        csv_data = comparison_df.to_csv(index=False).encode("utf-8")
+        st.download_button(
+            "Download Comparison Results",
+            data=csv_data,
+            file_name="page_replacement_comparison.csv",
+            mime="text/csv"
+        )
+
+        algorithm_name = saved["selected_algorithm"]
+        result = saved["results"][algorithm_name]
+        st.divider()
+        st.subheader(f"{algorithm_name} Step-by-Step Simulation")
+        metric1, metric2, metric3 = st.columns(3)
+        metric1.metric("Page References", len(saved["reference_string"]))
+        metric2.metric("Page Hits", result["total_hits"])
+        metric3.metric("Page Faults", result["total_faults"])
+        st.metric("Page Fault Rate", f"{result['fault_rate'] * 100:.2f}%")
+        display_replacement_trace(result, algorithm_name)
+
+
+def show_belady_anomaly():
+    st.title("Belady's Anomaly and Frame Analysis")
+    st.write(
+        "Compare page faults across different frame counts. Belady's Anomaly "
+        "occurs when increasing the number of frames causes more page faults."
+    )
+
+    st.info(
+        "The classic FIFO example below is a useful test: "
+        "1, 2, 3, 4, 1, 2, 5, 1, 2, 3, 4, 5."
+    )
+
+    reference_input = st.text_input(
+        "Page Reference String",
+        value="1, 2, 3, 4, 1, 2, 5, 1, 2, 3, 4, 5",
+        key="belady_reference_input"
+    )
+    uploaded_file = st.file_uploader(
+        "Or upload a CSV file containing a 'page' column",
+        type=["csv"],
+        key="belady_csv_upload"
+    )
+    frame_input = st.text_input(
+        "Frame Counts to Compare",
+        value="3, 4",
+        key="belady_frame_input"
+    )
+    algorithm = st.selectbox(
+        "Replacement Algorithm",
+        ["FIFO", "LRU", "OPTIMAL", "CLOCK"],
+        key="belady_algorithm"
+    )
+
+    if st.button("Analyze Frame Counts", type="primary", use_container_width=True):
+        try:
+            if uploaded_file is not None:
+                input_df = pd.read_csv(uploaded_file)
+                if "page" not in input_df.columns:
+                    raise ValueError("The CSV file must contain a column named 'page'.")
+                if input_df["page"].isna().any():
+                    raise ValueError("The page column cannot contain empty values.")
+                if not pd.api.types.is_numeric_dtype(input_df["page"]):
+                    raise ValueError("Values in the page column must be whole numbers.")
+                if not (input_df["page"] % 1 == 0).all():
+                    raise ValueError("Values in the page column must be whole numbers.")
+                reference_string = input_df["page"].astype(int).tolist()
+            else:
+                reference_string = parse_number_list(reference_input, "Reference string")
+
+            frame_counts = parse_number_list(
+                frame_input, "Frame counts", allow_zero=False
+            )
+            if not reference_string:
+                raise ValueError("The page reference string cannot be empty.")
+            if len(set(frame_counts)) < 2:
+                raise ValueError("Enter at least two different frame counts to compare.")
+            if any(page < 0 for page in reference_string):
+                raise ValueError("Page numbers cannot be negative.")
+
+            result = analyze_frames(
+                reference_string,
+                frame_counts,
+                algorithm,
+                simulate_page_replacement
+            )
+            st.session_state.belady_results = result
+            st.success("Frame analysis completed.")
+        except (ValueError, TypeError, KeyError) as error:
+            st.error(f"Input error: {error}")
+        except Exception as error:
+            st.error(f"Analysis error: {error}")
+
+    result = st.session_state.belady_results
+    if result is not None:
+        st.divider()
+        st.subheader("Frame Analysis Results")
+        results_df = pd.DataFrame(result["results"]).rename(columns={
+            "frames": "Memory Frames",
+            "faults": "Page Faults",
+            "hits": "Page Hits",
+            "fault_rate": "Page Fault Rate (%)"
+        })
+        st.dataframe(results_df, use_container_width=True, hide_index=True)
+        st.subheader("Page Faults vs Number of Frames")
+        st.line_chart(results_df.set_index("Memory Frames")[["Page Faults"]])
+
+        if result["anomaly_detected"]:
+            st.error(
+                "BELADY'S ANOMALY DETECTED: increasing the number of frames "
+                "increased the number of page faults."
+            )
+        else:
+            st.success(
+                "No Belady's Anomaly was detected for the selected algorithm, "
+                "reference string and frame counts."
+            )
+        st.caption(f"Algorithm analysed: {result['algorithm']}")
+
+
+# ==================================================
 # SIDEBAR NAVIGATION
 # ==================================================
 
@@ -722,6 +983,8 @@ st.sidebar.divider()
 PAGES = [
     "Dashboard",
     "Paging & TLB",
+    "Page Replacement",
+    "Belady's Anomaly",
     "Memory Visualization",
     "Translation History",
     "About"
@@ -1273,6 +1536,24 @@ elif selected_page == "Paging & TLB":
         show_performance_analysis(
             "Overall TLB Performance After CSV Processing"
         )
+
+
+# ==================================================
+# PAGE REPLACEMENT
+# ==================================================
+
+elif selected_page == "Page Replacement":
+
+    show_page_replacement()
+
+
+# ==================================================
+# BELADY'S ANOMALY
+# ==================================================
+
+elif selected_page == "Belady's Anomaly":
+
+    show_belady_anomaly()
 
 
 # ==================================================
